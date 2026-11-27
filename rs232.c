@@ -858,7 +858,7 @@ static ssize_t _RS232_Write(RS232_FD fd, const void *buf, size_t size, int flags
 {
 
   ssize_t written_bytes;
-  DWORD dwWritten, lastError;
+  DWORD dwWritten = 0, lastError;
   COMMTIMEOUTS Cptimeouts;
   OVERLAPPED ov = { 0 };
   (void)flags;
@@ -880,8 +880,17 @@ static ssize_t _RS232_Write(RS232_FD fd, const void *buf, size_t size, int flags
   else
   {
     lastError = GetLastError();
-    if (lastError == ERROR_IO_PENDING || lastError == ERROR_SUCCESS)
-      written_bytes = GetOverlappedResult(fd, &ov, &dwWritten, TRUE) ? (ssize_t)dwWritten : (ssize_t)-1;
+    if (lastError == ERROR_IO_PENDING)
+    {
+      if (GetOverlappedResult(fd, &ov, &dwWritten, TRUE))
+        written_bytes = (ssize_t)dwWritten;
+      else
+      {
+        lastError = GetLastError();
+        written_bytes = (lastError == ERROR_SEM_TIMEOUT)
+                        ? (ssize_t)dwWritten : (ssize_t)-1;
+      }
+    }
     else
       written_bytes = (ssize_t)-1;
   }
@@ -1040,9 +1049,9 @@ RS232_ADDAPI ssize_t RS232_ADDCALL RS232_Read(RS232_FD fd, void *_buf, size_t si
   {
     RS232_FPRINTF_DEBUG(stderr, "%s:%d: %p, %zu\n", __FUNCTION__, __LINE__, buf, size);
 
-    clock_gettime(CLOCK_MONOTONIC, &start);
+    rs232_clock_gettime(&start);
     ssize_t read_bytes = _RS232_Read(fd, buf, size, flags, timeout_msec);
-    clock_gettime(CLOCK_MONOTONIC, &end);
+    rs232_clock_gettime(&end);
 
     if (read_bytes < 0) break; /* Break on error. */
 
@@ -1070,11 +1079,11 @@ RS232_ADDAPI ssize_t RS232_ADDCALL RS232_Write(RS232_FD fd, const void *_buf, si
   {
     RS232_FPRINTF_DEBUG(stderr, "%s:%d: %p, %zu\n", __FUNCTION__, __LINE__, buf, size);
 
-    clock_gettime(CLOCK_MONOTONIC, &start);
+    rs232_clock_gettime(&start);
     ssize_t written_bytes = _RS232_Write(fd, buf, size, flags, timeout_msec);
-    clock_gettime(CLOCK_MONOTONIC, &end);
+    rs232_clock_gettime(&end);
 
-    if (written_bytes < 0) break; /* Break on error. */
+    if (written_bytes < 0) return total ? total : -1;
 
     buf += written_bytes;
     size -= written_bytes;

@@ -82,6 +82,25 @@ typedef int RS232_FD;
 #define msleep(msecs) usleep(msecs*1000)
 #endif
 
+/* Monotonic clock used for read/write timeouts. On Windows use our own
+   GetTickCount64-based implementation: MSVC does not provide clock_gettime,
+   and mingw-w64 headers declare it but only libwinpthread defines it. */
+#if WINDOWS_BUILD
+static inline int rs232_clock_gettime(struct timespec *ts)
+{
+  ULONGLONG milliseconds = GetTickCount64();
+
+  ts->tv_sec = (time_t)(milliseconds / 1000);
+  ts->tv_nsec = (long)(milliseconds % 1000) * 1000000L;
+  return 0;
+}
+#else
+static inline int rs232_clock_gettime(struct timespec *ts)
+{
+  return clock_gettime(CLOCK_MONOTONIC, ts);
+}
+#endif
+
 static inline void timerspecsub(const struct timespec *a, const struct timespec *b, struct timespec *result)
 {
 
